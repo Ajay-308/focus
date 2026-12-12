@@ -25,7 +25,8 @@ class BlockActivity : Activity() {
       }, FrameLayout.LayoutParams(-1, -1))
     }
     screen.addView(TextView(this).apply {
-      text = "🙏 Pause.\nRemember your goal."
+      text = getSharedPreferences("blocker", MODE_PRIVATE)
+        .getString("text", "🙏 Pause.\nRemember your goal.") ?: ""
       textSize = 28f
       setTextColor(Color.WHITE)
       setShadowLayer(12f, 0f, 2f, Color.BLACK)

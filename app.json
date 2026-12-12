@@ -4,17 +4,20 @@
     "slug": "focus",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icon.png",
+    "icon": "./assets/focus-app-icon.png",
     "userInterfaceStyle": "light",
+    "plugins": [
+      "expo-notifications",
+      "@react-native-community/datetimepicker"
+    ],
     "ios": {
       "supportsTablet": true
     },
     "android": {
       "adaptiveIcon": {
-        "backgroundColor": "#E6F4FE",
-        "foregroundImage": "./assets/android-icon-foreground.png",
-        "backgroundImage": "./assets/android-icon-background.png",
-        "monochromeImage": "./assets/android-icon-monochrome.png"
+        "backgroundColor": "#EAE6FF",
+        "foregroundImage": "./assets/focus-adaptive-foreground.png",
+        "monochromeImage": "./assets/focus-adaptive-monochrome.png"
       },
       "package": "com.ajay308steam.focus"
     },
