@@ -112,6 +112,9 @@ class BlockerService : AccessibilityService() {
   private fun over(pkg: String, add: Int): Boolean {
     val rule = JSONObject(prefs.getString("rules", "{}")!!).optJSONObject(pkg) ?: return false
     val now = System.currentTimeMillis()
+    if (rule.optString("per") == "until") {
+      return rule.optLong("until", 0L) > now
+    }
     val key = when (rule.getString("per")) {
       "hour" -> "used_${pkg}_" + SimpleDateFormat("yyyyMMddHH", Locale.US)
         .format(java.util.Date(now))
@@ -153,7 +156,10 @@ class BlockerService : AccessibilityService() {
     if (over(pkg, 0)) return block(GLOBAL_ACTION_HOME)
 
     val barId = urlBars[pkg] ?: return
+    val now = System.currentTimeMillis()
+    val wordUntil = JSONObject(prefs.getString("wordUntil", "{}") ?: "{}")
     val words = prefs.getStringSet("words", emptySet())!!
+      .filter { !wordUntil.has(it) || wordUntil.optLong(it, 0L) > now }
     if (words.isEmpty()) return
     val bar = root.findAccessibilityNodeInfosByViewId("$pkg:id/$barId").firstOrNull()
     if (bar?.isFocused == true) return

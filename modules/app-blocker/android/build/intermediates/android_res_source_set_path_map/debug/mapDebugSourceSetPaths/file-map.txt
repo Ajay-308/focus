@@ -1,0 +1,9 @@
+expo.modules.appblocker.app-blocker-pngs-0 C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\build\generated\res\pngs\debug
+expo.modules.appblocker.app-blocker-updated_navigation_xml-1 C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\build\generated\updated_navigation_xml\debug
+expo.modules.appblocker.app-blocker-mergeDebugResources-2 C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\build\intermediates\incremental\debug\mergeDebugResources\merged.dir
+expo.modules.appblocker.app-blocker-mergeDebugResources-3 C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\build\intermediates\incremental\debug\mergeDebugResources\stripped.dir
+expo.modules.appblocker.app-blocker-debug-4 C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\build\intermediates\merged_res\debug\mergeDebugResources
+expo.modules.appblocker.app-blocker-debug-5 C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\build\intermediates\packaged_res\debug\packageDebugResources
+expo.modules.appblocker.app-blocker-debug-6 C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\debug\res
+expo.modules.appblocker.app-blocker-main-7 C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\res
+gradleHome-0 C:\Users\mraja\.gradle

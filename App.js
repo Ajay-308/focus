@@ -30,6 +30,7 @@ const OPTIONS = [
   { label: "30 min/day", min: 30, per: "day" },
   { label: "60 min/day", min: 60, per: "day" },
   { label: "Custom", custom: true },
+  { label: "Until date & time", until: true },
 ];
 const TABS = [
   { name: "Home", icon: "🏠" },
@@ -90,6 +91,11 @@ const getFocusDayStart = (date, resetHour, resetMinute, now = new Date()) => {
   if (start > now) start.setDate(start.getDate() - 1);
   return start;
 };
+const getCalendarDayStart = (date) => {
+  const start = new Date(date);
+  start.setHours(0, 0, 0, 0);
+  return start;
+};
 const calendarDaysBetween = (start, end) => {
   const startUtc = Date.UTC(start.getFullYear(), start.getMonth(), start.getDate());
   const endUtc = Date.UTC(end.getFullYear(), end.getMonth(), end.getDate());
@@ -97,6 +103,13 @@ const calendarDaysBetween = (start, end) => {
 };
 const formatDate = (date) =>
   date.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const formatDateTime = (date) =>
+  date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  });
 const getDateKey = (date) =>
   `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 const formatLongDate = (date) =>
@@ -106,6 +119,12 @@ const parseTime = (value) => {
   if (!match || Number(match[1]) > 23) return null;
   return { hour: Number(match[1]), minute: Number(match[2]) };
 };
+const normalizeWord = (value) =>
+  value
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\/(www\.)?/, "")
+    .replace(/\/$/, "");
 const formatMinutes = (minutes) => {
   if (minutes < 60) return `${minutes} min`;
   const hours = Math.floor(minutes / 60);
@@ -120,6 +139,7 @@ const read = () => {
     words: parse(config.words),
     ruleLocks: parse(config.ruleLocks),
     wordLocks: parse(config.wordLocks),
+    wordUntil: parse(config.wordUntil),
     on: Blocker.isEnabled(),
     admin: Blocker.isAdmin(),
     usage: Blocker.hasUsage(),
@@ -411,6 +431,12 @@ function App() {
   const [customPeriodMode, setCustomPeriodMode] = useState("interval");
   const [customIntervalHours, setCustomIntervalHours] = useState("2");
   const [customSessionMinutes, setCustomSessionMinutes] = useState("30");
+  const [customRuleMode, setCustomRuleMode] = useState("limit");
+  const [customRuleUntil, setCustomRuleUntil] = useState(() => {
+    const date = new Date(Date.now() + 60 * 60 * 1000);
+    date.setSeconds(0, 0);
+    return date;
+  });
   const [focusPinInput, setFocusPinInput] = useState("");
   const [focusPinConfirm, setFocusPinConfirm] = useState("");
   const [exitPromptVisible, setExitPromptVisible] = useState(false);
@@ -521,20 +547,16 @@ function App() {
     : Math.max(0, insightDates.length - 1);
   const selectedInsightDate = insightDates[selectedDayIndex] || currentCycleStart;
   const selectedInsightMinutes = visibleDailyUsage[selectedDayIndex] || 0;
-  const compareStartA = getFocusDayStart(
-    compareDateA,
-    cfg.resetHour,
-    cfg.resetMinute,
-    new Date(now),
-  );
-  const compareStartB = getFocusDayStart(
-    compareDateB,
-    cfg.resetHour,
-    cfg.resetMinute,
-    new Date(now),
-  );
-  const compareBackA = calendarDaysBetween(compareStartA, currentCycleStart);
-  const compareBackB = calendarDaysBetween(compareStartB, currentCycleStart);
+  const compareStartA = getCalendarDayStart(compareDateA);
+  const compareStartB = getCalendarDayStart(compareDateB);
+  const compareEndA = new Date(compareStartA);
+  compareEndA.setDate(compareEndA.getDate() + 1);
+  const compareEndB = new Date(compareStartB);
+  compareEndB.setDate(compareEndB.getDate() + 1);
+  const compareStartAMs = compareStartA.getTime();
+  const compareEndAMs = compareEndA.getTime();
+  const compareStartBMs = compareStartB.getTime();
+  const compareEndBMs = compareEndB.getTime();
   const insightStartMs = insightStart.getTime();
   const insightEndMs = insightEnd.getTime();
   const previousRangeStartMs = previousRangeStart.getTime();
@@ -726,8 +748,8 @@ function App() {
     let active = true;
     if (!cfg.usage || tab !== "Insights") return undefined;
     Promise.all([
-      Blocker.getUsage(compareBackA),
-      Blocker.getUsage(compareBackB),
+      Blocker.getUsageRange(compareStartAMs, compareEndAMs),
+      Blocker.getUsageRange(compareStartBMs, compareEndBMs),
     ])
       .then(([dayAApps, dayBApps]) => {
         if (!active) return;
@@ -745,8 +767,10 @@ function App() {
     cfg.usage,
     tab,
     statsRevision,
-    compareBackA,
-    compareBackB,
+    compareStartAMs,
+    compareEndAMs,
+    compareStartBMs,
+    compareEndBMs,
     showDialog,
   ]);
 
@@ -768,10 +792,10 @@ function App() {
     );
   };
 
-  const confirm = (description, action) =>
+  const confirm = (description, action, lockedUntil = cfg.resetTime) =>
     showDialog(
       "Are you sure?",
-      `${description}\nYou won't be able to change this until ${cfg.resetTime}.`,
+      `${description}\nYou won't be able to change this until ${lockedUntil}.`,
       [
         { text: "Cancel", style: "cancel" },
         {
@@ -789,12 +813,16 @@ function App() {
 
   const setRule = (item, option) => {
     if (!timerReady) return askTimerPermissions();
-    if (option.custom) {
+    if (option.custom || option.until) {
       setCustomAllowance("10");
       setCustomIntervalHours("2");
       setCustomPeriodMode("interval");
+      setCustomRuleMode(option.until ? "until" : "limit");
+      const nextHour = new Date(now + 60 * 60 * 1000);
+      nextHour.setSeconds(0, 0);
+      setCustomRuleUntil(nextHour);
       setCustomRuleError("");
-      setCustomRule(item);
+      setCustomRule({ ...item, isTerm: false });
       return;
     }
     confirm(`${item.name}: ${option.label}`, () =>
@@ -804,6 +832,29 @@ function App() {
 
   const saveCustomRule = () => {
     if (!customRule) return;
+    if (customRuleMode === "until") {
+      const until = customRuleUntil.getTime();
+      if (until <= Date.now()) {
+        setCustomRuleError("Choose a date and time in the future.");
+        return;
+      }
+      const target = customRule;
+      const untilText = formatDateTime(customRuleUntil);
+      setCustomRule(null);
+      setCustomRuleError("");
+      if (target.isTerm) setWord("");
+      confirm(
+        `${target.isTerm ? `"${target.name}"` : target.name} will be blocked until ${untilText}.`,
+        () => target.isTerm
+          ? Blocker.addWord(target.id, until)
+          : Blocker.setRule(
+              target.id,
+              JSON.stringify({ min: 0, per: "until", until }),
+            ),
+        untilText,
+      );
+      return;
+    }
     const minutes = Number(customAllowance);
     const hours = Number(customIntervalHours);
     if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
@@ -839,11 +890,7 @@ function App() {
   };
 
   const addWord = () => {
-    const normalized = word
-      .trim()
-      .toLowerCase()
-      .replace(/^https?:\/\/(www\.)?/, "")
-      .replace(/\/$/, "");
+    const normalized = normalizeWord(word);
     setWord("");
     if (normalized.length < 3 || Number(cfg.wordLocks[normalized]) > now) return;
     if (!cfg.on) {
@@ -857,8 +904,34 @@ function App() {
       );
     }
     confirm(`"${normalized}" will be blocked in supported browsers.`, () =>
-      Blocker.addWord(normalized),
+      Blocker.addWord(normalized, 0),
     );
+  };
+
+  const addWordUntil = () => {
+    const normalized = normalizeWord(word);
+    if (normalized.length < 3) {
+      return showDialog("Invalid term", "Enter at least 3 characters.");
+    }
+    if (cfg.words.includes(normalized) || Number(cfg.wordLocks[normalized]) > now) {
+      return showDialog("Term unavailable", "This term is already blocked or locked.");
+    }
+    if (!cfg.on) {
+      return showDialog(
+        "Accessibility required",
+        "Blocked words are checked in supported browsers when Accessibility is enabled.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Open settings", onPress: () => Blocker.openSettings() },
+        ],
+      );
+    }
+    const nextHour = new Date(now + 60 * 60 * 1000);
+    nextHour.setSeconds(0, 0);
+    setCustomRuleUntil(nextHour);
+    setCustomRuleMode("until");
+    setCustomRuleError("");
+    setCustomRule({ id: normalized, name: normalized, isTerm: true });
   };
 
   const remove = (id) => {
@@ -1103,6 +1176,9 @@ function App() {
     ? customStartDate
     : datePickerTarget === "customEnd"
       ? customEndDate
+      : datePickerTarget === "customUntilDate" ||
+          datePickerTarget === "customUntilTime"
+        ? customRuleUntil
       : datePickerTarget === "compareA"
         ? compareDateA
         : compareDateB;
@@ -1110,6 +1186,18 @@ function App() {
     if (Platform.OS === "android") setDatePickerTarget(null);
     if (!selectedDate || event.type === "dismissed") return;
     const selected = new Date(selectedDate);
+    if (datePickerTarget === "customUntilDate") {
+      const updated = new Date(customRuleUntil);
+      updated.setFullYear(selected.getFullYear(), selected.getMonth(), selected.getDate());
+      setCustomRuleUntil(updated);
+      return;
+    }
+    if (datePickerTarget === "customUntilTime") {
+      const updated = new Date(customRuleUntil);
+      updated.setHours(selected.getHours(), selected.getMinutes(), 0, 0);
+      setCustomRuleUntil(updated);
+      return;
+    }
     selected.setHours(12, 0, 0, 0);
     switch (datePickerTarget) {
       case "customStart":
@@ -1790,21 +1878,33 @@ function App() {
                   </View>
                   {imageCard}
                   {subTab === "Blocked Terms" && (
-                    <View style={s.addWordBox}>
-                      <TextInput
-                        style={s.addWordInput}
-                        placeholder="Enter a word or website"
-                        placeholderTextColor={colors.muted}
-                        autoCapitalize="none"
-                        value={word}
-                        onChangeText={setWord}
-                        onSubmitEditing={addWord}
-                        returnKeyType="done"
-                      />
-                      <TouchableOpacity style={s.addButton} onPress={addWord}>
-                        <Text style={s.addButtonText}>+</Text>
+                    <>
+                      <View style={s.addWordBox}>
+                        <TextInput
+                          style={s.addWordInput}
+                          placeholder="Enter a word or website"
+                          placeholderTextColor={colors.muted}
+                          autoCapitalize="none"
+                          value={word}
+                          onChangeText={setWord}
+                          onSubmitEditing={addWord}
+                          returnKeyType="done"
+                        />
+                        <TouchableOpacity
+                          style={s.addButton}
+                          onPress={addWord}
+                          accessibilityLabel="Add blocked term without an end time"
+                        >
+                          <Text style={s.addButtonText}>+</Text>
+                        </TouchableOpacity>
+                      </View>
+                      <TouchableOpacity
+                        style={s.timedTermButton}
+                        onPress={addWordUntil}
+                      >
+                        <Text style={s.timedTermText}>Add term until a date & time</Text>
                       </TouchableOpacity>
-                    </View>
+                    </>
                   )}
                   <View style={s.limitsListHeading}>
                     <View>
@@ -1838,6 +1938,7 @@ function App() {
               renderItem={({ item }) => {
                 const isApp = subTab === "Apps";
                 const saved = isApp ? cfg.rules[item.id] : cfg.words.includes(item.id);
+                const wordUntil = isApp ? 0 : Number(cfg.wordUntil[item.id] || 0);
                 const lockUntil = isApp
                   ? cfg.ruleLocks[item.id]
                   : cfg.wordLocks[item.id];
@@ -1859,9 +1960,13 @@ function App() {
                                 ? `${saved.min} min per hour`
                                 : saved.per === "interval"
                                   ? `${saved.min} min every ${saved.intervalMinutes / 60} hours`
-                                  : `${saved.min} min per day`
+                                  : saved.per === "until"
+                                    ? `Blocked until ${formatDateTime(new Date(saved.until))}`
+                                    : `${saved.min} min per day`
                               : "Set a daily or hourly limit"
-                            : "Blocked keyword or website"}
+                            : wordUntil > now
+                              ? `Blocked until ${formatDateTime(new Date(wordUntil))}`
+                              : "Blocked keyword or website"}
                         </Text>
                       </View>
                       {locked && <Text style={s.lockBadge}>🔒</Text>}
@@ -1869,12 +1974,16 @@ function App() {
                     {isApp && (
                       <View style={s.options}>
                         {OPTIONS.map((option) => {
-                          const selected = option.custom
+                          const selected = option.until
+                            ? saved?.per === "until"
+                            : option.custom
                             ? Boolean(
                                 saved &&
+                                  saved.per !== "until" &&
                                   !OPTIONS.some(
                                     (preset) =>
                                       !preset.custom &&
+                                      !preset.until &&
                                       saved.min === preset.min &&
                                       saved.per === preset.per,
                                   ),
@@ -1900,7 +2009,13 @@ function App() {
                       </View>
                     )}
                     {locked && (
-                      <Text style={s.lockText}>🔒 Locked until {cfg.resetTime}</Text>
+                      <Text style={s.lockText}>
+                        🔒 Locked until {isApp && saved?.per === "until"
+                          ? formatDateTime(new Date(saved.until))
+                          : wordUntil > now
+                            ? formatDateTime(new Date(wordUntil))
+                            : cfg.resetTime}
+                      </Text>
                     )}
                     {saved && !locked && (
                       <TouchableOpacity onPress={() => remove(item.id)}>
@@ -2296,76 +2411,109 @@ function App() {
       {customRule && (
         <View style={s.customRuleOverlay}>
           <View style={s.customRuleCard}>
-            <Text style={s.customRuleTitle}>Custom app limit</Text>
+            <Text style={s.customRuleTitle}>
+              {customRuleMode === "until"
+                ? customRule.isTerm ? "Timed blocked term" : "Block until date & time"
+                : "Custom app limit"}
+            </Text>
             <Text style={s.customRuleSubtitle}>{customRule.name}</Text>
-            <Text style={s.customRuleLabel}>Allowed screen time (minutes)</Text>
-            <TextInput
-              style={s.input}
-              value={customAllowance}
-              onChangeText={(value) => {
-                setCustomAllowance(value);
-                setCustomRuleError("");
-              }}
-              keyboardType="number-pad"
-              maxLength={4}
-              placeholder="5"
-              placeholderTextColor={colors.muted}
-              accessibilityLabel="Allowed screen time in minutes"
-            />
-            <Text style={s.customRuleLabel}>Reset period</Text>
-            <View style={s.customPeriodChoices}>
-              {[
-                { label: "Every few hours", value: "interval" },
-                { label: "Daily", value: "day" },
-              ].map((choice) => (
-                <TouchableOpacity
-                  key={choice.value}
-                  style={[
-                    s.customPeriodChoice,
-                    customPeriodMode === choice.value && s.customPeriodChoiceActive,
-                  ]}
-                  onPress={() => {
-                    setCustomPeriodMode(choice.value);
-                    setCustomRuleError("");
-                  }}
-                >
-                  <Text
-                    style={[
-                      s.customPeriodText,
-                      customPeriodMode === choice.value && s.customPeriodTextActive,
-                    ]}
+            {customRuleMode === "until" ? (
+              <>
+                <Text style={s.customRuleLabel}>Keep blocked until</Text>
+                <View style={s.untilPickerRow}>
+                  <TouchableOpacity
+                    style={s.untilPickerButton}
+                    onPress={() => setDatePickerTarget("customUntilDate")}
                   >
-                    {choice.label}
-                  </Text>
-                </TouchableOpacity>
-              ))}
-            </View>
-            {customPeriodMode === "interval" ? (
-              <View style={s.customIntervalRow}>
-                <Text style={s.customRuleLabel}>Reset every</Text>
+                    <Text style={s.untilPickerLabel}>DATE</Text>
+                    <Text style={s.untilPickerValue}>{formatDate(customRuleUntil)}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    style={s.untilPickerButton}
+                    onPress={() => setDatePickerTarget("customUntilTime")}
+                  >
+                    <Text style={s.untilPickerLabel}>TIME</Text>
+                    <Text style={s.untilPickerValue}>
+                      {formatTime(customRuleUntil.getHours(), customRuleUntil.getMinutes())}
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+                <Text style={s.customRuleHint}>
+                  This {customRule.isTerm ? "term" : "app"} will stay blocked until the selected local time.
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={s.customRuleLabel}>Allowed screen time (minutes)</Text>
                 <TextInput
-                  style={[s.input, s.customIntervalInput]}
-                  value={customIntervalHours}
+                  style={s.input}
+                  value={customAllowance}
                   onChangeText={(value) => {
-                    setCustomIntervalHours(value);
+                    setCustomAllowance(value);
                     setCustomRuleError("");
                   }}
                   keyboardType="number-pad"
-                  maxLength={2}
-                  placeholder="2"
+                  maxLength={4}
+                  placeholder="5"
                   placeholderTextColor={colors.muted}
-                  accessibilityLabel="Reset interval in hours"
+                  accessibilityLabel="Allowed screen time in minutes"
                 />
-                <Text style={s.customRuleLabel}>hours</Text>
-              </View>
-            ) : (
-              <Text style={s.customRuleHint}>
-                The limit resets at your configured daily reset time ({cfg.resetTime}).
-              </Text>
+                <Text style={s.customRuleLabel}>Reset period</Text>
+                <View style={s.customPeriodChoices}>
+                  {[
+                    { label: "Every few hours", value: "interval" },
+                    { label: "Daily", value: "day" },
+                  ].map((choice) => (
+                    <TouchableOpacity
+                      key={choice.value}
+                      style={[
+                        s.customPeriodChoice,
+                        customPeriodMode === choice.value && s.customPeriodChoiceActive,
+                      ]}
+                      onPress={() => {
+                        setCustomPeriodMode(choice.value);
+                        setCustomRuleError("");
+                      }}
+                    >
+                      <Text
+                        style={[
+                          s.customPeriodText,
+                          customPeriodMode === choice.value && s.customPeriodTextActive,
+                        ]}
+                      >
+                        {choice.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
+                {customPeriodMode === "interval" ? (
+                  <View style={s.customIntervalRow}>
+                    <Text style={s.customRuleLabel}>Reset every</Text>
+                    <TextInput
+                      style={[s.input, s.customIntervalInput]}
+                      value={customIntervalHours}
+                      onChangeText={(value) => {
+                        setCustomIntervalHours(value);
+                        setCustomRuleError("");
+                      }}
+                      keyboardType="number-pad"
+                      maxLength={2}
+                      placeholder="2"
+                      placeholderTextColor={colors.muted}
+                      accessibilityLabel="Reset interval in hours"
+                    />
+                    <Text style={s.customRuleLabel}>hours</Text>
+                  </View>
+                ) : (
+                  <Text style={s.customRuleHint}>
+                    The limit resets at your configured daily reset time ({cfg.resetTime}).
+                  </Text>
+                )}
+                <Text style={s.customRuleHint}>
+                  Time is measured while this app is in use. Hour-based periods start at your daily reset time.
+                </Text>
+              </>
             )}
-            <Text style={s.customRuleHint}>
-              Time is measured while this app is in use. Hour-based periods start at your daily reset time.
-            </Text>
             {customRuleError ? (
               <Text style={s.customRuleError}>{customRuleError}</Text>
             ) : null}
@@ -2380,7 +2528,9 @@ function App() {
                 <Text style={s.customRuleCancelText}>Cancel</Text>
               </TouchableOpacity>
               <TouchableOpacity style={s.customRuleSave} onPress={saveCustomRule}>
-                <Text style={s.customRuleSaveText}>Continue</Text>
+                <Text style={s.customRuleSaveText}>
+                  {customRuleMode === "until" ? "Save block" : "Continue"}
+                </Text>
               </TouchableOpacity>
             </View>
           </View>
@@ -2463,13 +2613,23 @@ function App() {
       )}
       {datePickerTarget && (
         Platform.OS === "ios" ? (
-          <View style={s.datePickerOverlay}>
+          <View
+            style={[
+              s.datePickerOverlay,
+              datePickerTarget.startsWith("customUntil") && s.scheduleDatePickerOverlay,
+            ]}
+          >
             <View style={s.datePickerCard}>
               <DateTimePicker
                 value={pickerDate}
-                mode="date"
+                mode={datePickerTarget === "customUntilTime" ? "time" : "date"}
                 display="spinner"
-                maximumDate={new Date(now)}
+                maximumDate={datePickerTarget.startsWith("customUntil")
+                  ? undefined
+                  : new Date(now)}
+                minimumDate={datePickerTarget === "customUntilDate"
+                  ? new Date(now)
+                  : undefined}
                 onChange={updatePickerDate}
               />
               <TouchableOpacity
@@ -2483,9 +2643,14 @@ function App() {
         ) : (
           <DateTimePicker
             value={pickerDate}
-            mode="date"
+            mode={datePickerTarget === "customUntilTime" ? "time" : "date"}
             display="default"
-            maximumDate={new Date(now)}
+            maximumDate={datePickerTarget.startsWith("customUntil")
+              ? undefined
+              : new Date(now)}
+            minimumDate={datePickerTarget === "customUntilDate"
+              ? new Date(now)
+              : undefined}
             onChange={updatePickerDate}
           />
         )
@@ -2986,6 +3151,7 @@ function makeStyles(c) {
       justifyContent: "center",
       padding: 20,
     },
+    scheduleDatePickerOverlay: { zIndex: 80, elevation: 80 },
     datePickerCard: { backgroundColor: c.card, borderRadius: 20, padding: 12, alignItems: "center" },
     datePickerDone: {
       backgroundColor: c.primary,
@@ -3061,6 +3227,8 @@ function makeStyles(c) {
       justifyContent: "center",
     },
     addButtonText: { color: c.background, fontSize: 24 },
+    timedTermButton: { alignSelf: "flex-end", marginTop: 7, paddingVertical: 5, paddingHorizontal: 2 },
+    timedTermText: { color: c.primary, fontSize: 11, fontWeight: "700" },
     limitsListHeading: {
       flexDirection: "row",
       alignItems: "center",
@@ -3346,6 +3514,16 @@ function makeStyles(c) {
     customRuleTitle: { color: c.ink, fontSize: 19, fontWeight: "800" },
     customRuleSubtitle: { color: c.muted, fontSize: 12, marginTop: 4 },
     customRuleLabel: { color: c.ink, fontSize: 11, fontWeight: "700", marginTop: 15 },
+    untilPickerRow: { flexDirection: "row", gap: 10, marginTop: 9 },
+    untilPickerButton: {
+      flex: 1,
+      paddingVertical: 11,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      backgroundColor: c.soft,
+    },
+    untilPickerLabel: { color: c.muted, fontSize: 9, fontWeight: "800" },
+    untilPickerValue: { color: c.ink, fontSize: 13, fontWeight: "800", marginTop: 4 },
     customPeriodChoices: { flexDirection: "row", gap: 8, marginTop: 8 },
     customPeriodChoice: {
       flex: 1,

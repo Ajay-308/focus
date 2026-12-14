@@ -126,6 +126,44 @@ class AppBlockerModule : Module() {
     }
   }
 
+  private fun pruneExpiredSchedules() {
+    val now = System.currentTimeMillis()
+    val rules = JSONObject(prefs.getString("rules", "{}") ?: "{}")
+    val ruleLocks = lockMap("ruleLocks")
+    val ruleKeys = rules.keys()
+    val expiredRules = mutableListOf<String>()
+    while (ruleKeys.hasNext()) {
+      val id = ruleKeys.next()
+      val rule = rules.optJSONObject(id)
+      if (rule != null && rule.optString("per") == "until" &&
+        rule.optLong("until", 0L) <= now
+      ) expiredRules.add(id)
+    }
+    expiredRules.forEach { id ->
+      rules.remove(id)
+      ruleLocks.remove(id)
+    }
+
+    val words = (prefs.getStringSet("words", emptySet()) ?: emptySet()).toMutableSet()
+    val wordUntil = JSONObject(prefs.getString("wordUntil", "{}") ?: "{}")
+    val wordLocks = lockMap("wordLocks")
+    words.toList().forEach { word ->
+      if (wordUntil.has(word) && wordUntil.optLong(word, 0L) <= now) {
+        words.remove(word)
+        wordUntil.remove(word)
+        wordLocks.remove(word)
+      }
+    }
+
+    prefs.edit()
+      .putString("rules", rules.toString())
+      .putString("ruleLocks", ruleLocks.toString())
+      .putStringSet("words", words)
+      .putString("wordUntil", wordUntil.toString())
+      .putString("wordLocks", wordLocks.toString())
+      .apply()
+  }
+
   override fun definition() = ModuleDefinition {
     Name("AppBlocker")
     AsyncFunction("getApps") {
@@ -140,11 +178,13 @@ class AppBlockerModule : Module() {
     }
     Function("getConfig") {
       migrateLegacyLock()
+      pruneExpiredSchedules()
       mapOf(
         "rules" to prefs.getString("rules", "{}"),
         "words" to (prefs.getStringSet("words", emptySet()) ?: emptySet()).toList(),
         "ruleLocks" to prefs.getString("ruleLocks", "{}"),
         "wordLocks" to prefs.getString("wordLocks", "{}"),
+        "wordUntil" to prefs.getString("wordUntil", "{}"),
         "hasImage" to File(context.filesDir, "block.jpg").exists(),
         "imageUri" to File(context.filesDir, "block.jpg").takeIf { it.exists() }?.let {
           Uri.fromFile(it).toString()
@@ -227,16 +267,23 @@ class AppBlockerModule : Module() {
       val nextReset = nextResetTime()
       val now = System.currentTimeMillis()
       val ruleLocks = lockMap("ruleLocks")
+      val rules = JSONObject(prefs.getString("rules", "{}") ?: "{}")
       val ruleKeys = ruleLocks.keys()
       while (ruleKeys.hasNext()) {
         val id = ruleKeys.next()
-        if (ruleLocks.optLong(id, 0L) > now) ruleLocks.put(id, nextReset)
+        val rule = rules.optJSONObject(id)
+        if (rule?.optString("per") != "until" && ruleLocks.optLong(id, 0L) > now) {
+          ruleLocks.put(id, nextReset)
+        }
       }
       val wordLocks = lockMap("wordLocks")
+      val wordUntil = JSONObject(prefs.getString("wordUntil", "{}") ?: "{}")
       val wordKeys = wordLocks.keys()
       while (wordKeys.hasNext()) {
         val word = wordKeys.next()
-        if (wordLocks.optLong(word, 0L) > now) wordLocks.put(word, nextReset)
+        if (!wordUntil.has(word) && wordLocks.optLong(word, 0L) > now) {
+          wordLocks.put(word, nextReset)
+        }
       }
       prefs.edit()
         .putString("ruleLocks", ruleLocks.toString())
@@ -364,6 +411,9 @@ class AppBlockerModule : Module() {
           when (period) {
             "hour" -> require(min <= 60) { "Hourly app limits cannot exceed 60 minutes." }
             "day" -> Unit
+            "until" -> require(rule.getLong("until") > System.currentTimeMillis()) {
+              "Scheduled app blocks must end in the future."
+            }
             "interval" -> {
               val intervalMinutes = rule.getInt("intervalMinutes")
               require(intervalMinutes in 60..1380 && intervalMinutes % 60 == 0) {
@@ -374,7 +424,7 @@ class AppBlockerModule : Module() {
             else -> throw IllegalArgumentException("Unsupported app limit period.")
           }
           rules.put(id, rule)
-          locks.put(id, nextResetTime())
+          locks.put(id, if (period == "until") rule.getLong("until") else nextResetTime())
         }
         prefs.edit()
           .putString("rules", rules.toString())
@@ -383,16 +433,23 @@ class AppBlockerModule : Module() {
         true
       }
     }
-    Function("addWord") { word: String ->
+    Function("addWord") { word: String, untilMillis: Double ->
+      val until = untilMillis.toLong()
+      require(until == 0L || until > System.currentTimeMillis()) {
+        "Scheduled term blocks must end in the future."
+      }
       val locks = lockMap("wordLocks")
       val words = (prefs.getStringSet("words", emptySet()) ?: emptySet()).toMutableSet()
       if (word in words || locks.optLong(word, 0L) > System.currentTimeMillis()) {
         false
       } else {
         words.add(word)
-        locks.put(word, nextResetTime())
+        val wordUntil = JSONObject(prefs.getString("wordUntil", "{}") ?: "{}")
+        if (until > 0L) wordUntil.put(word, until)
+        locks.put(word, if (until > 0L) until else nextResetTime())
         prefs.edit()
           .putStringSet("words", words)
+          .putString("wordUntil", wordUntil.toString())
           .putString("wordLocks", locks.toString())
           .apply()
         true
@@ -406,8 +463,11 @@ class AppBlockerModule : Module() {
       } else {
         words.remove(word)
         locks.remove(word)
+        val wordUntil = JSONObject(prefs.getString("wordUntil", "{}") ?: "{}")
+        wordUntil.remove(word)
         prefs.edit()
           .putStringSet("words", words)
+          .putString("wordUntil", wordUntil.toString())
           .putString("wordLocks", locks.toString())
           .apply()
         true

@@ -1,0 +1,2 @@
+int xml admin 0x0
+int xml blocker_service 0x0

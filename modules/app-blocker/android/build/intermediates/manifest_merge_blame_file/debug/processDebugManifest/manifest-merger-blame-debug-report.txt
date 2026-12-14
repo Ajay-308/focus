@@ -1,0 +1,97 @@
+1<?xml version="1.0" encoding="utf-8"?>
+2<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+3    xmlns:tools="http://schemas.android.com/tools"
+4    package="expo.modules.appblocker" >
+5
+6    <uses-sdk android:minSdkVersion="24" />
+6-->INJECTED
+6-->INJECTED
+7
+8    <uses-permission
+8-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:3:3-4:45
+9        android:name="android.permission.PACKAGE_USAGE_STATS"
+9-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:3:20-73
+10        tools:ignore="ProtectedPermissions" />
+10-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:4:7-42
+11
+12    <queries>
+12-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:5:3-10:13
+13        <intent>
+13-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:6:5-9:14
+14            <action android:name="android.intent.action.MAIN" />
+14-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:7:7-59
+14-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:7:15-56
+15
+16            <category android:name="android.intent.category.LAUNCHER" />
+16-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:8:7-67
+16-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:8:17-64
+17        </intent>
+18    </queries>
+19
+20    <application>
+20-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:11:3-27:17
+21        <service
+21-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:12:5-17:15
+22            android:name="expo.modules.appblocker.BlockerService"
+22-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:12:14-44
+23            android:exported="true"
+23-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:12:45-68
+24            android:label="Focus Blocker"
+24-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:13:9-38
+25            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" >
+25-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:14:9-75
+26            <intent-filter>
+26-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:15:7-113
+27                <action android:name="android.accessibilityservice.AccessibilityService" />
+27-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:15:22-97
+27-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:15:30-94
+28            </intent-filter>
+29
+30            <meta-data
+30-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:16:7-104
+31                android:name="android.accessibilityservice"
+31-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:16:18-61
+32                android:resource="@xml/blocker_service" />
+32-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:16:62-101
+33        </service>
+34
+35        <activity
+35-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:18:5-20:76
+36            android:name="expo.modules.appblocker.BlockActivity"
+36-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:18:15-44
+37            android:excludeFromRecents="true"
+37-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:18:70-103
+38            android:exported="false"
+38-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:18:45-69
+39            android:launchMode="singleTask"
+39-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:19:33-64
+40            android:taskAffinity=""
+40-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:19:9-32
+41            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen" />
+41-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:20:9-73
+42
+43        <receiver
+43-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:22:5-26:16
+44            android:name="expo.modules.appblocker.AdminReceiver"
+44-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:22:15-44
+45            android:exported="true"
+45-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:22:45-68
+46            android:permission="android.permission.BIND_DEVICE_ADMIN" >
+46-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:23:9-66
+47            <meta-data
+47-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:24:7-90
+48                android:name="android.app.device_admin"
+48-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:24:18-57
+49                android:resource="@xml/admin" />
+49-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:24:58-87
+50
+51            <intent-filter>
+51-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:25:7-103
+52                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+52-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:25:22-87
+52-->C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:25:30-84
+53            </intent-filter>
+54        </receiver>
+55    </application>
+56
+57</manifest>

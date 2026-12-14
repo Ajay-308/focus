@@ -1,0 +1,94 @@
+-- Merging decision tree log ---
+manifest
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:1:1-28:12
+INJECTED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:1:1-28:12
+	package
+		INJECTED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml
+	xmlns:tools
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:2:5-51
+	xmlns:android
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:1:11-69
+uses-permission#android.permission.PACKAGE_USAGE_STATS
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:3:3-4:45
+	tools:ignore
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:4:7-42
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:3:20-73
+queries
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:5:3-10:13
+intent#action:name:android.intent.action.MAIN+category:name:android.intent.category.LAUNCHER
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:6:5-9:14
+action#android.intent.action.MAIN
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:7:7-59
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:7:15-56
+category#android.intent.category.LAUNCHER
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:8:7-67
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:8:17-64
+application
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:11:3-27:17
+service#expo.modules.appblocker.BlockerService
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:12:5-17:15
+	android:label
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:13:9-38
+	android:exported
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:12:45-68
+	android:permission
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:14:9-75
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:12:14-44
+intent-filter#action:name:android.accessibilityservice.AccessibilityService
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:15:7-113
+action#android.accessibilityservice.AccessibilityService
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:15:22-97
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:15:30-94
+meta-data#android.accessibilityservice
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:16:7-104
+	android:resource
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:16:62-101
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:16:18-61
+activity#expo.modules.appblocker.BlockActivity
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:18:5-20:76
+	android:excludeFromRecents
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:18:70-103
+	android:launchMode
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:19:33-64
+	android:exported
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:18:45-69
+	android:theme
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:20:9-73
+	android:taskAffinity
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:19:9-32
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:18:15-44
+receiver#expo.modules.appblocker.AdminReceiver
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:22:5-26:16
+	android:exported
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:22:45-68
+	android:permission
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:23:9-66
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:22:15-44
+meta-data#android.app.device_admin
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:24:7-90
+	android:resource
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:24:58-87
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:24:18-57
+intent-filter#action:name:android.app.action.DEVICE_ADMIN_ENABLED
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:25:7-103
+action#android.app.action.DEVICE_ADMIN_ENABLED
+ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:25:22-87
+	android:name
+		ADDED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml:25:30-84
+uses-sdk
+INJECTED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml reason: use-sdk injection requested
+INJECTED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml
+INJECTED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml
+	android:targetSdkVersion
+		INJECTED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml
+	android:minSdkVersion
+		INJECTED from C:\Users\mraja\OneDrive\Desktop\projects\focus-app\modules\app-blocker\android\src\main\AndroidManifest.xml
