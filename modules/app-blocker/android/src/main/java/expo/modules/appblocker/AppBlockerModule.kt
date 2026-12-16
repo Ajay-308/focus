@@ -135,9 +135,11 @@ class AppBlockerModule : Module() {
     while (ruleKeys.hasNext()) {
       val id = ruleKeys.next()
       val rule = rules.optJSONObject(id)
-      if (rule != null && rule.optString("per") == "until" &&
-        rule.optLong("until", 0L) <= now
-      ) expiredRules.add(id)
+      val expiresAt = rule?.optLong("expiresAt", 0L) ?: 0L
+      if (rule != null && (
+        (rule.optString("per") == "until" && rule.optLong("until", 0L) <= now) ||
+          (rule.optString("per") != "until" && expiresAt > 0L && expiresAt <= now)
+      )) expiredRules.add(id)
     }
     expiredRules.forEach { id ->
       rules.remove(id)
@@ -210,7 +212,10 @@ class AppBlockerModule : Module() {
           prefs.getLong("focusSessionRemainingSeconds", 0L)
         } else {
           ((prefs.getLong("focusSessionUntil", 0L) - System.currentTimeMillis()).coerceAtLeast(0L) / 1000L)
-        }
+        },
+        "remainingOverlayEnabled" to prefs.getBoolean("remainingOverlayEnabled", false),
+        "shortsControlEnabled" to prefs.getBoolean("shortsControlEnabled", false),
+        "shortsLimitMinutes" to prefs.getInt("shortsLimitMinutes", 10)
       )
     }
     AsyncFunction("getUsage") { back: Int ->
@@ -272,7 +277,10 @@ class AppBlockerModule : Module() {
       while (ruleKeys.hasNext()) {
         val id = ruleKeys.next()
         val rule = rules.optJSONObject(id)
-        if (rule?.optString("per") != "until" && ruleLocks.optLong(id, 0L) > now) {
+        if (rule?.optString("per") != "until" &&
+          rule?.optLong("expiresAt", 0L) == 0L &&
+          ruleLocks.optLong(id, 0L) > now
+        ) {
           ruleLocks.put(id, nextReset)
         }
       }
@@ -349,6 +357,22 @@ class AppBlockerModule : Module() {
       prefs.edit().putBoolean("reminders", enabled).apply()
       true
     }
+    Function("setRemainingOverlayEnabled") { enabled: Boolean ->
+      prefs.edit().putBoolean("remainingOverlayEnabled", enabled).apply()
+      true
+    }
+    Function("setShortsControlEnabled") { enabled: Boolean ->
+      require(!enabled || accessibilityEnabled()) {
+        "Enable Focus Accessibility before controlling YouTube Shorts."
+      }
+      prefs.edit().putBoolean("shortsControlEnabled", enabled).apply()
+      true
+    }
+    Function("setShortsLimitMinutes") { minutes: Int ->
+      require(minutes in 1..1440) { "YouTube Shorts limit must be between 1 and 1440 minutes." }
+      prefs.edit().putInt("shortsLimitMinutes", minutes).apply()
+      true
+    }
     Function("startFocusSession") { seconds: Int ->
       require(seconds in 60..14400) { "Focus session must be between 1 minute and 4 hours." }
       require(prefs.contains("focusPinHash") && prefs.contains("focusPinSalt")) {
@@ -423,8 +447,17 @@ class AppBlockerModule : Module() {
             }
             else -> throw IllegalArgumentException("Unsupported app limit period.")
           }
+          val expiresAt = rule.optLong("expiresAt", 0L)
+          require(expiresAt == 0L || expiresAt > System.currentTimeMillis()) {
+            "App limit end date must be in the future."
+          }
           rules.put(id, rule)
-          locks.put(id, if (period == "until") rule.getLong("until") else nextResetTime())
+          locks.put(
+            id,
+            if (period == "until") rule.getLong("until")
+            else if (expiresAt > 0L) expiresAt
+            else nextResetTime()
+          )
         }
         prefs.edit()
           .putString("rules", rules.toString())

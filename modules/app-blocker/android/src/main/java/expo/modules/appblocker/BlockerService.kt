@@ -1,13 +1,22 @@
 package expo.modules.appblocker
 
 import android.accessibilityservice.AccessibilityService
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
+import android.os.SystemClock
+import android.provider.Settings
 import android.telecom.TelecomManager
+import android.util.Log
+import android.view.Gravity
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
+import android.widget.TextView
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -15,6 +24,10 @@ import java.util.Locale
 
 class BlockerService : AccessibilityService() {
   private var lastBlock = 0L
+  private var remainingView: TextView? = null
+  private var overlayPackage: String? = null
+  private var overlayRemainingSeconds = 0
+  private var overlayUpdatedAt = 0L
   private val handler = Handler(Looper.getMainLooper())
   private val prefs get() = getSharedPreferences("blocker", MODE_PRIVATE)
   private val dialerPackage by lazy {
@@ -41,15 +54,185 @@ class BlockerService : AccessibilityService() {
   // Adds time to the active app every 5 seconds.
   private val tick = object : Runnable {
     override fun run() {
-      val pkg = rootInActiveWindow?.packageName?.toString()
+      val root = rootInActiveWindow
+      val pkg = root?.packageName?.toString()
       val screenOn = (getSystemService(POWER_SERVICE) as PowerManager).isInteractive
-      if (pkg != null && screenOn && shouldBlockForStrictMode(pkg)) {
+      if (pkg == null || !screenOn) {
+        updateRemainingOverlay(null, null)
+      } else if (shouldBlockForStrictMode(pkg)) {
+        updateRemainingOverlay(null, null)
         enforceStrictMode(pkg)
-      } else if (pkg != null && screenOn && over(pkg, 5)) {
+      } else if (over(pkg, 5)) {
+        updateRemainingOverlay(null, null)
         block(GLOBAL_ACTION_HOME)
+      } else if (
+        prefs.getBoolean("shortsControlEnabled", false) &&
+        pkg == "com.brave.browser" &&
+        root != null &&
+        isYoutubeShortsPage(root)
+      ) {
+        val key = shortsUsageKey(System.currentTimeMillis())
+        val used = prefs.getInt(key, 0) + 5
+        prefs.edit().putInt(key, used).apply()
+        val remaining = shortsLimitSeconds() - used
+        if (remaining <= 0) {
+          updateRemainingOverlay(null, null)
+          block(GLOBAL_ACTION_HOME)
+        } else {
+          updateRemainingOverlay(pkg, remaining)
+        }
+      } else {
+        val remaining = remainingForApp(pkg)
+        updateRemainingOverlay(pkg, remaining)
       }
       handler.postDelayed(this, 5000)
     }
+  }
+
+  private val overlayCountdown = object : Runnable {
+    override fun run() {
+      val view = remainingView ?: return
+      val elapsed = ((SystemClock.elapsedRealtime() - overlayUpdatedAt) / 1000L).toInt()
+      val remaining = (overlayRemainingSeconds - elapsed).coerceAtLeast(0)
+      view.text = formatClock(remaining)
+      if (remaining == 0) {
+        val activePackage = overlayPackage
+        updateRemainingOverlay(null, null)
+        if (activePackage != null && rootInActiveWindow?.packageName?.toString() == activePackage) {
+          block(GLOBAL_ACTION_HOME)
+        }
+      } else {
+        handler.postDelayed(this, 1000)
+      }
+    }
+  }
+
+  private fun updateRemainingOverlay(pkg: String?, seconds: Int?) {
+    if (
+      pkg == null ||
+      seconds == null ||
+      !prefs.getBoolean("remainingOverlayEnabled", false) ||
+      !Settings.canDrawOverlays(this)
+    ) {
+      handler.removeCallbacks(overlayCountdown)
+      remainingView?.let { view ->
+        try {
+          (getSystemService(WINDOW_SERVICE) as WindowManager).removeView(view)
+        } catch (error: IllegalArgumentException) {
+          Log.w("FocusBlocker", "Could not remove the remaining-time overlay.", error)
+        }
+      }
+      remainingView = null
+      overlayPackage = null
+      return
+    }
+
+    val manager = getSystemService(WINDOW_SERVICE) as WindowManager
+    val density = resources.displayMetrics.density
+    val view = remainingView ?: TextView(this).apply {
+      setTextColor(Color.WHITE)
+      textSize = 9f
+      typeface = android.graphics.Typeface.DEFAULT_BOLD
+      gravity = Gravity.CENTER
+      minWidth = (48 * density).toInt()
+      minHeight = (48 * density).toInt()
+      setPadding((2 * density).toInt(), 0, (2 * density).toInt(), 0)
+      background = GradientDrawable().apply {
+        setColor(0xE6252D61.toInt())
+        shape = GradientDrawable.OVAL
+      }
+      elevation = 6 * density
+    }.also { remainingView = it }
+    overlayPackage = pkg
+    overlayRemainingSeconds = seconds.coerceAtLeast(0)
+    overlayUpdatedAt = SystemClock.elapsedRealtime()
+    view.text = formatClock(overlayRemainingSeconds)
+
+    if (!view.isAttachedToWindow) {
+      val params = WindowManager.LayoutParams(
+        (48 * density).toInt(),
+        (48 * density).toInt(),
+        WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
+        WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+          WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+          WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+        PixelFormat.TRANSLUCENT
+      ).apply {
+        gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        y = (36 * density).toInt()
+      }
+      try {
+        manager.addView(view, params)
+      } catch (error: SecurityException) {
+        Log.w("FocusBlocker", "Overlay permission was revoked while showing remaining time.", error)
+        remainingView = null
+      }
+    }
+    handler.removeCallbacks(overlayCountdown)
+    handler.postDelayed(overlayCountdown, 1000)
+  }
+
+  private fun formatClock(seconds: Int): String =
+    String.format(Locale.US, "%d:%02d", seconds / 60, seconds % 60)
+
+  private fun remainingForApp(pkg: String): Int? {
+    val rule = JSONObject(prefs.getString("rules", "{}") ?: "{}").optJSONObject(pkg)
+      ?: return null
+    val now = System.currentTimeMillis()
+    val expiresAt = rule.optLong("expiresAt", 0L)
+    if (expiresAt > 0L && expiresAt <= now) return null
+    val key = usageKey(pkg, rule, now) ?: return null
+    return (rule.optInt("min", 0) * 60 - prefs.getInt(key, 0)).coerceAtLeast(0)
+  }
+
+  private fun usageKey(pkg: String, rule: JSONObject, now: Long): String? =
+    when (rule.optString("per")) {
+      "hour" -> "used_${pkg}_" + SimpleDateFormat("yyyyMMddHH", Locale.US)
+        .format(java.util.Date(now))
+      "interval" -> {
+        val intervalMinutes = rule.getInt("intervalMinutes")
+        val dayStart = resetDayStart(now)
+        val intervalMillis = intervalMinutes * 60_000L
+        val bucket = (now - dayStart) / intervalMillis
+        "used_${pkg}_interval_${intervalMinutes}_${dayStart}_$bucket"
+      }
+      "day" -> "used_${pkg}_" + SimpleDateFormat("yyyyMMdd", Locale.US)
+        .format(java.util.Date(resetDayStart(now)))
+      else -> null
+    }
+
+  private fun resetDayStart(now: Long): Long =
+    Calendar.getInstance().apply {
+      timeInMillis = now
+      set(Calendar.HOUR_OF_DAY, prefs.getInt("resetHour", 6))
+      set(Calendar.MINUTE, prefs.getInt("resetMinute", 0))
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+      if (timeInMillis > now) add(Calendar.DATE, -1)
+    }.timeInMillis
+
+  private fun shortsLimitSeconds(): Int = prefs.getInt("shortsLimitMinutes", 10) * 60
+
+  private fun shortsUsageKey(now: Long): String =
+    "shortsUsed_" + SimpleDateFormat("yyyyMMdd", Locale.US)
+      .format(java.util.Date(resetDayStart(now)))
+
+  private fun isYoutubeShortsPage(root: AccessibilityNodeInfo): Boolean {
+    val texts = mutableListOf<String>()
+    val queue = ArrayDeque(listOf(root))
+    var seen = 0
+    while (queue.isNotEmpty() && seen++ < 400) {
+      val node = queue.removeFirst()
+      node.text?.toString()?.lowercase()?.let(texts::add)
+      node.contentDescription?.toString()?.lowercase()?.let(texts::add)
+      for (i in 0 until node.childCount) node.getChild(i)?.let(queue::add)
+    }
+    if (texts.any { it.contains("youtube.com/shorts/") }) return true
+
+    val hasShortsLabel = texts.any { it == "shorts" || it.contains("shorts feed") }
+    val controlSignals = listOf("like video", "comments", "share")
+      .count { signal -> texts.any { it.contains(signal) } }
+    return hasShortsLabel && controlSignals >= 2
   }
 
   private fun shouldBlockForStrictMode(pkg: String): Boolean {
@@ -106,42 +289,22 @@ class BlockerService : AccessibilityService() {
   }
 
   override fun onServiceConnected() { handler.removeCallbacks(tick); handler.post(tick) }
-  override fun onDestroy() { handler.removeCallbacks(tick); super.onDestroy() }
+  override fun onDestroy() {
+    handler.removeCallbacks(tick)
+    updateRemainingOverlay(null, null)
+    super.onDestroy()
+  }
   override fun onInterrupt() {}
 
   private fun over(pkg: String, add: Int): Boolean {
     val rule = JSONObject(prefs.getString("rules", "{}")!!).optJSONObject(pkg) ?: return false
     val now = System.currentTimeMillis()
+    val expiresAt = rule.optLong("expiresAt", 0L)
+    if (expiresAt > 0L && expiresAt <= now) return false
     if (rule.optString("per") == "until") {
       return rule.optLong("until", 0L) > now
     }
-    val key = when (rule.getString("per")) {
-      "hour" -> "used_${pkg}_" + SimpleDateFormat("yyyyMMddHH", Locale.US)
-        .format(java.util.Date(now))
-      "interval" -> {
-        val intervalMinutes = rule.getInt("intervalMinutes")
-        val dayStart = Calendar.getInstance().apply {
-          set(Calendar.HOUR_OF_DAY, prefs.getInt("resetHour", 6))
-          set(Calendar.MINUTE, prefs.getInt("resetMinute", 0))
-          set(Calendar.SECOND, 0)
-          set(Calendar.MILLISECOND, 0)
-          if (timeInMillis > now) add(Calendar.DATE, -1)
-        }.timeInMillis
-        val intervalMillis = intervalMinutes * 60_000L
-        val bucket = (now - dayStart) / intervalMillis
-        "used_${pkg}_interval_${intervalMinutes}_${dayStart}_$bucket"
-      }
-      else -> {
-        val period = Calendar.getInstance().apply {
-          set(Calendar.HOUR_OF_DAY, prefs.getInt("resetHour", 6))
-          set(Calendar.MINUTE, prefs.getInt("resetMinute", 0))
-          set(Calendar.SECOND, 0)
-          set(Calendar.MILLISECOND, 0)
-          if (timeInMillis > now) add(Calendar.DATE, -1)
-        }
-        "used_${pkg}_" + SimpleDateFormat("yyyyMMdd", Locale.US).format(period.time)
-      }
-    }
+    val key = usageKey(pkg, rule, now) ?: return false
     val used = prefs.getInt(key, 0) + add
     if (add > 0) prefs.edit().putInt(key, used).apply()
     return used >= rule.getInt("min") * 60
@@ -154,6 +317,12 @@ class BlockerService : AccessibilityService() {
     if (root.packageName?.toString() != pkg) return
     if (shouldBlockForStrictMode(pkg)) return enforceStrictMode(pkg)
     if (over(pkg, 0)) return block(GLOBAL_ACTION_HOME)
+    if (
+      prefs.getBoolean("shortsControlEnabled", false) &&
+      pkg == "com.brave.browser" &&
+      isYoutubeShortsPage(root) &&
+      prefs.getInt(shortsUsageKey(System.currentTimeMillis()), 0) >= shortsLimitSeconds()
+    ) return block(GLOBAL_ACTION_HOME)
 
     val barId = urlBars[pkg] ?: return
     val now = System.currentTimeMillis()

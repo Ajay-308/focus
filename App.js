@@ -30,7 +30,6 @@ const OPTIONS = [
   { label: "30 min/day", min: 30, per: "day" },
   { label: "60 min/day", min: 60, per: "day" },
   { label: "Custom", custom: true },
-  { label: "Until date & time", until: true },
 ];
 const TABS = [
   { name: "Home", icon: "🏠" },
@@ -423,15 +422,20 @@ function App() {
   const [scheduleEndInput, setScheduleEndInput] = useState(() => cfg.scheduleEnd);
   const [resetInput, setResetInput] = useState(() => cfg.resetTime);
   const [messageInput, setMessageInput] = useState(() => cfg.text);
+  const [shortsLimitInput, setShortsLimitInput] = useState(() =>
+    String(cfg.shortsLimitMinutes),
+  );
   const [photoBusy, setPhotoBusy] = useState(false);
   const [previewVisible, setPreviewVisible] = useState(false);
   const [customRule, setCustomRule] = useState(null);
   const [customRuleError, setCustomRuleError] = useState("");
   const [customAllowance, setCustomAllowance] = useState("10");
+  const [customAllowanceUnit, setCustomAllowanceUnit] = useState("minutes");
   const [customPeriodMode, setCustomPeriodMode] = useState("interval");
   const [customIntervalHours, setCustomIntervalHours] = useState("2");
   const [customSessionMinutes, setCustomSessionMinutes] = useState("30");
   const [customRuleMode, setCustomRuleMode] = useState("limit");
+  const [customRuleHasEndDate, setCustomRuleHasEndDate] = useState(false);
   const [customRuleUntil, setCustomRuleUntil] = useState(() => {
     const date = new Date(Date.now() + 60 * 60 * 1000);
     date.setSeconds(0, 0);
@@ -813,11 +817,13 @@ function App() {
 
   const setRule = (item, option) => {
     if (!timerReady) return askTimerPermissions();
-    if (option.custom || option.until) {
+    if (option.custom) {
       setCustomAllowance("10");
+      setCustomAllowanceUnit("minutes");
       setCustomIntervalHours("2");
       setCustomPeriodMode("interval");
-      setCustomRuleMode(option.until ? "until" : "limit");
+      setCustomRuleMode("limit");
+      setCustomRuleHasEndDate(false);
       const nextHour = new Date(now + 60 * 60 * 1000);
       nextHour.setSeconds(0, 0);
       setCustomRuleUntil(nextHour);
@@ -855,10 +861,15 @@ function App() {
       );
       return;
     }
-    const minutes = Number(customAllowance);
+    const allowanceAmount = Number(customAllowance);
+    const minutes = allowanceAmount * (customAllowanceUnit === "hours" ? 60 : 1);
     const hours = Number(customIntervalHours);
-    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
-      setCustomRuleError("Enter an allowed time from 1 to 1440 minutes.");
+    if (
+      !Number.isInteger(allowanceAmount) ||
+      allowanceAmount < 1 ||
+      minutes > 1440
+    ) {
+      setCustomRuleError("Enter an allowed time between 1 minute and 24 hours.");
       return;
     }
     if (customPeriodMode === "interval" && (!Number.isInteger(hours) || hours < 1 || hours > 23)) {
@@ -870,6 +881,11 @@ function App() {
       setCustomRuleError("Allowed time cannot be longer than its period.");
       return;
     }
+    const expiresAt = customRuleHasEndDate ? customRuleUntil.getTime() : 0;
+    if (expiresAt && expiresAt <= Date.now()) {
+      setCustomRuleError("Choose an end date and time in the future.");
+      return;
+    }
     const target = customRule;
     const period = customPeriodMode === "day"
       ? "day"
@@ -877,15 +893,24 @@ function App() {
         ? "hour"
         : "interval";
     const detail = period === "day"
-      ? `${minutes} minutes per day`
-      : `${minutes} minutes every ${hours} ${hours === 1 ? "hour" : "hours"}`;
+      ? `${formatMinutes(minutes)} per day`
+      : `${formatMinutes(minutes)} every ${hours} ${hours === 1 ? "hour" : "hours"}`;
+    const expiryText = expiresAt ? formatDateTime(customRuleUntil) : "";
     setCustomRule(null);
     setCustomRuleError("");
-    confirm(`${target.name}: ${detail}`, () =>
+    confirm(
+      `${target.name}: ${detail}${expiryText ? ` until ${expiryText}` : ""}`,
+      () =>
       Blocker.setRule(
         target.id,
-        JSON.stringify({ min: minutes, per: period, intervalMinutes }),
+        JSON.stringify({
+          min: minutes,
+          per: period,
+          intervalMinutes,
+          ...(expiresAt ? { expiresAt } : {}),
+        }),
       ),
+      expiryText || cfg.resetTime,
     );
   };
 
@@ -1068,6 +1093,49 @@ function App() {
       console.error("Could not update focus reminders.", error);
       showDialog("Reminder unavailable", "Could not update the daily focus reminder.");
     }
+  };
+
+  const setRemainingOverlay = (enabled) => {
+    Blocker.setRemainingOverlayEnabled(enabled);
+    refresh();
+    if (enabled && !cfg.overlay) {
+      showDialog(
+        "Display permission required",
+        "Allow Focus to display over other apps. The tiny remaining-time pill will appear when you open an app with a time limit.",
+        [
+          { text: "Not now", style: "cancel" },
+          { text: "Open settings", onPress: () => Blocker.openOverlay() },
+        ],
+      );
+    }
+  };
+
+  const setShortsControl = (enabled) => {
+    if (enabled && !cfg.on) {
+      showDialog(
+        "Accessibility required",
+        "Enable Focus Accessibility so it can detect YouTube Shorts while Brave is open.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Open settings", onPress: () => Blocker.openSettings() },
+        ],
+      );
+      return;
+    }
+    Blocker.setShortsControlEnabled(enabled);
+    refresh();
+  };
+
+  const saveShortsLimit = () => {
+    const minutes = Number(shortsLimitInput.trim());
+    if (!Number.isInteger(minutes) || minutes < 1 || minutes > 1440) {
+      showDialog("Invalid Shorts limit", "Enter a whole number from 1 to 1440 minutes.");
+      return;
+    }
+    Blocker.setShortsLimitMinutes(minutes);
+    setShortsLimitInput(String(minutes));
+    refresh();
+    showDialog("Shorts limit saved", `Brave YouTube Shorts are limited to ${formatMinutes(minutes)} per day.`);
   };
 
   const startSession = (minutes) => {
@@ -1956,13 +2024,15 @@ function App() {
                         <Text style={s.mutedSmall}>
                           {isApp
                             ? saved
-                              ? saved.per === "hour"
+                              ? `${saved.per === "hour"
                                 ? `${saved.min} min per hour`
                                 : saved.per === "interval"
                                   ? `${saved.min} min every ${saved.intervalMinutes / 60} hours`
                                   : saved.per === "until"
                                     ? `Blocked until ${formatDateTime(new Date(saved.until))}`
-                                    : `${saved.min} min per day`
+                                    : `${saved.min} min per day`}${saved.expiresAt
+                                ? ` • Until ${formatDateTime(new Date(saved.expiresAt))}`
+                                : ""}`
                               : "Set a daily or hourly limit"
                             : wordUntil > now
                               ? `Blocked until ${formatDateTime(new Date(wordUntil))}`
@@ -1974,19 +2044,16 @@ function App() {
                     {isApp && (
                       <View style={s.options}>
                         {OPTIONS.map((option) => {
-                          const selected = option.until
-                            ? saved?.per === "until"
-                            : option.custom
+                          const selected = option.custom
                             ? Boolean(
                                 saved &&
-                                  saved.per !== "until" &&
-                                  !OPTIONS.some(
-                                    (preset) =>
-                                      !preset.custom &&
-                                      !preset.until &&
-                                      saved.min === preset.min &&
-                                      saved.per === preset.per,
-                                  ),
+                                  (saved.expiresAt ||
+                                    !OPTIONS.some(
+                                      (preset) =>
+                                        !preset.custom &&
+                                        saved.min === preset.min &&
+                                        saved.per === preset.per,
+                                    )),
                               )
                             : saved?.min === option.min && saved?.per === option.per;
                           return (
@@ -2010,8 +2077,10 @@ function App() {
                     )}
                     {locked && (
                       <Text style={s.lockText}>
-                        🔒 Locked until {isApp && saved?.per === "until"
-                          ? formatDateTime(new Date(saved.until))
+                        🔒 Locked until {isApp && saved?.expiresAt
+                          ? formatDateTime(new Date(saved.expiresAt))
+                          : isApp && saved?.per === "until"
+                            ? formatDateTime(new Date(saved.until))
                           : wordUntil > now
                             ? formatDateTime(new Date(wordUntil))
                             : cfg.resetTime}
@@ -2128,6 +2197,60 @@ function App() {
                 Accessibility must be enabled.
               </Text>
             </View>
+
+            {Platform.OS === "android" && (
+              <>
+                <Text style={s.sectionEyebrow}>APP & BROWSER TIME CONTROLS</Text>
+                <View style={s.card}>
+                  {settingRow(
+                    "Remaining-time overlay",
+                    "Show a tiny floating timer in apps with a saved limit.",
+                    "◷",
+                    <Switch
+                      value={cfg.remainingOverlayEnabled}
+                      onValueChange={setRemainingOverlay}
+                      trackColor={{ false: colors.track, true: colors.primary }}
+                      accessibilityLabel="Show remaining app time in a floating overlay"
+                    />,
+                  )}
+                  {!cfg.overlay && (
+                    <TouchableOpacity
+                      style={s.inlineAction}
+                      onPress={() => Blocker.openOverlay()}
+                    >
+                      <Text style={s.inlineActionText}>Allow display over apps</Text>
+                    </TouchableOpacity>
+                  )}
+                  <View style={s.divider} />
+                  {settingRow(
+                    "Brave YouTube Shorts limit",
+                    "Count time only while YouTube Shorts is open in Brave.",
+                    "▶",
+                    <Switch
+                      value={cfg.shortsControlEnabled}
+                      onValueChange={setShortsControl}
+                      trackColor={{ false: colors.track, true: colors.primary }}
+                      accessibilityLabel="Enable YouTube Shorts time limit in Brave"
+                    />,
+                  )}
+                  <Text style={s.mutedSmall}>
+                    Requires Accessibility. Shorts detection depends on page details exposed by Brave.
+                  </Text>
+                  <Text style={[s.bodyBold, { marginTop: 12 }]}>Daily Shorts allowance (minutes)</Text>
+                  <TextInput
+                    style={s.input}
+                    value={shortsLimitInput}
+                    onChangeText={setShortsLimitInput}
+                    keyboardType="number-pad"
+                    maxLength={4}
+                    placeholder="10"
+                    placeholderTextColor={colors.muted}
+                    accessibilityLabel="Daily YouTube Shorts limit in minutes"
+                  />
+                  {saveButton("Save Shorts limit", saveShortsLimit)}
+                </View>
+              </>
+            )}
 
             <Text style={s.sectionEyebrow}>SESSION SECURITY</Text>
             <View style={s.card}>
@@ -2444,20 +2567,49 @@ function App() {
               </>
             ) : (
               <>
-                <Text style={s.customRuleLabel}>Allowed screen time (minutes)</Text>
-                <TextInput
-                  style={s.input}
-                  value={customAllowance}
-                  onChangeText={(value) => {
-                    setCustomAllowance(value);
-                    setCustomRuleError("");
-                  }}
-                  keyboardType="number-pad"
-                  maxLength={4}
-                  placeholder="5"
-                  placeholderTextColor={colors.muted}
-                  accessibilityLabel="Allowed screen time in minutes"
-                />
+                <Text style={s.customRuleLabel}>Allowed screen time</Text>
+                <View style={s.customUnitRow}>
+                  <TextInput
+                    style={[s.input, s.customUnitInput]}
+                    value={customAllowance}
+                    onChangeText={(value) => {
+                      setCustomAllowance(value);
+                      setCustomRuleError("");
+                    }}
+                    keyboardType="number-pad"
+                    maxLength={customAllowanceUnit === "hours" ? 2 : 4}
+                    placeholder="10"
+                    placeholderTextColor={colors.muted}
+                    accessibilityLabel={`Allowed screen time in ${customAllowanceUnit}`}
+                  />
+                  {[
+                    { label: "Minutes", value: "minutes" },
+                    { label: "Hours", value: "hours" },
+                  ].map((unit) => (
+                    <TouchableOpacity
+                      key={unit.value}
+                      style={[
+                        s.customUnitButton,
+                        customAllowanceUnit === unit.value && s.customPeriodChoiceActive,
+                      ]}
+                      onPress={() => {
+                        setCustomAllowanceUnit(unit.value);
+                        setCustomRuleError("");
+                      }}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected: customAllowanceUnit === unit.value }}
+                    >
+                      <Text
+                        style={[
+                          s.customPeriodText,
+                          customAllowanceUnit === unit.value && s.customPeriodTextActive,
+                        ]}
+                      >
+                        {unit.label}
+                      </Text>
+                    </TouchableOpacity>
+                  ))}
+                </View>
                 <Text style={s.customRuleLabel}>Reset period</Text>
                 <View style={s.customPeriodChoices}>
                   {[
@@ -2512,6 +2664,46 @@ function App() {
                 <Text style={s.customRuleHint}>
                   Time is measured while this app is in use. Hour-based periods start at your daily reset time.
                 </Text>
+                <View style={s.customExpiryRow}>
+                  <Text style={[s.customRuleLabel, { marginTop: 0 }]}>
+                    End this limit on a date & time
+                  </Text>
+                  <Switch
+                    value={customRuleHasEndDate}
+                    onValueChange={(enabled) => {
+                      setCustomRuleHasEndDate(enabled);
+                      setCustomRuleError("");
+                    }}
+                    trackColor={{ false: colors.track, true: colors.primary }}
+                    thumbColor={colors.card}
+                    accessibilityLabel="Set an end date and time for this app limit"
+                  />
+                </View>
+                {customRuleHasEndDate && (
+                  <>
+                    <View style={s.untilPickerRow}>
+                      <TouchableOpacity
+                        style={s.untilPickerButton}
+                        onPress={() => setDatePickerTarget("customUntilDate")}
+                      >
+                        <Text style={s.untilPickerLabel}>DATE</Text>
+                        <Text style={s.untilPickerValue}>{formatDate(customRuleUntil)}</Text>
+                      </TouchableOpacity>
+                      <TouchableOpacity
+                        style={s.untilPickerButton}
+                        onPress={() => setDatePickerTarget("customUntilTime")}
+                      >
+                        <Text style={s.untilPickerLabel}>TIME</Text>
+                        <Text style={s.untilPickerValue}>
+                          {formatTime(customRuleUntil.getHours(), customRuleUntil.getMinutes())}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                    <Text style={s.customRuleHint}>
+                      This limit and its settings stay locked until the selected time.
+                    </Text>
+                  </>
+                )}
               </>
             )}
             {customRuleError ? (
@@ -3541,7 +3733,23 @@ function makeStyles(c) {
       gap: 8,
       marginTop: 5,
     },
+    customExpiryRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      marginTop: 8,
+    },
     customIntervalInput: { width: 68, textAlign: "center" },
+    customUnitRow: { flexDirection: "row", alignItems: "center", gap: 8, marginTop: 8 },
+    customUnitInput: { flex: 1 },
+    customUnitButton: {
+      alignItems: "center",
+      justifyContent: "center",
+      minHeight: 46,
+      paddingHorizontal: 12,
+      borderRadius: 12,
+      backgroundColor: c.soft,
+    },
     customRuleHint: { color: c.muted, fontSize: 10, lineHeight: 15, marginTop: 10 },
     customRuleError: { color: "#C34D5A", fontSize: 11, fontWeight: "700", marginTop: 9 },
     customRuleActions: { flexDirection: "row", gap: 10, marginTop: 18 },
