@@ -33,7 +33,6 @@ const OPTIONS = [
 ];
 const TABS = [
   { name: "Home", icon: "🏠" },
-  { name: "Insights", icon: "📊" },
   { name: "Limits", icon: "🛡️" },
   { name: "Settings", icon: "⚙️" },
 ];
@@ -84,12 +83,6 @@ Notifications.setNotificationHandler({
 const parse = (value) => (typeof value === "string" ? JSON.parse(value) : value);
 const formatTime = (hour, minute) =>
   `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
-const getFocusDayStart = (date, resetHour, resetMinute, now = new Date()) => {
-  const start = new Date(date);
-  start.setHours(resetHour, resetMinute, 0, 0);
-  if (start > now) start.setDate(start.getDate() - 1);
-  return start;
-};
 const getCalendarDayStart = (date) => {
   const start = new Date(date);
   start.setHours(0, 0, 0, 0);
@@ -393,10 +386,7 @@ function App() {
   const [compareUsageB, setCompareUsageB] = useState([]);
   const [insightsRange, setInsightsRange] = useState("week");
   const [selectedInsightDay, setSelectedInsightDay] = useState(() => {
-    const currentDay = new Date();
-    currentDay.setHours(cfg.resetHour, cfg.resetMinute, 0, 0);
-    if (currentDay.getTime() > Date.now()) currentDay.setDate(currentDay.getDate() - 1);
-    return getDateKey(currentDay);
+    return getDateKey(getCalendarDayStart(new Date()));
   });
   const [customStartDate, setCustomStartDate] = useState(() => {
     const date = new Date();
@@ -425,6 +415,25 @@ function App() {
   const [shortsLimitInput, setShortsLimitInput] = useState(() =>
     String(cfg.shortsLimitMinutes),
   );
+  const [braveShortsLimitInput, setBraveShortsLimitInput] = useState(() =>
+    String(cfg.braveShortsLimit || ""),
+  );
+  const [youtubeScrollLimitInput, setYoutubeScrollLimitInput] = useState(() =>
+    String(cfg.youtubeScrollLimit || ""),
+  );
+  const [instagramReelsLimitInput, setInstagramReelsLimitInput] = useState(() =>
+    String(cfg.instagramReelsLimit || ""),
+  );
+  const [combinedScrollLimitInput, setCombinedScrollLimitInput] = useState(() =>
+    String(cfg.combinedScrollLimit || ""),
+  );
+  const [scrollStats, setScrollStats] = useState(cfg.scrollStats || {
+    braveShorts: 0,
+    youtube: 0,
+    instagramReels: 0,
+    combined: 0,
+  });
+  const [scrollHistory, setScrollHistory] = useState([]);
   const [photoBusy, setPhotoBusy] = useState(false);
   const [previewVisible, setPreviewVisible] = useState(false);
   const [customRule, setCustomRule] = useState(null);
@@ -449,24 +458,9 @@ function App() {
   const timerReady = cfg.usage && cfg.overlay;
   const colors = cfg.theme === "dark" ? COLORS.dark : COLORS.light;
   const s = makeStyles(colors);
-  const currentCycleStart = getFocusDayStart(
-    new Date(now),
-    cfg.resetHour,
-    cfg.resetMinute,
-    new Date(now),
-  );
-  const customStartCycle = getFocusDayStart(
-    customStartDate,
-    cfg.resetHour,
-    cfg.resetMinute,
-    new Date(now),
-  );
-  const customEndCycle = getFocusDayStart(
-    customEndDate,
-    cfg.resetHour,
-    cfg.resetMinute,
-    new Date(now),
-  );
+  const currentCycleStart = getCalendarDayStart(new Date(now));
+  const customStartCycle = getCalendarDayStart(customStartDate);
+  const customEndCycle = getCalendarDayStart(customEndDate);
   const customRangeDays = calendarDaysBetween(customStartCycle, customEndCycle) + 1;
   const customRangeValid = customRangeDays > 0 && customRangeDays <= 31;
   const insightDayCount = insightsRange === "week"
@@ -679,6 +673,37 @@ function App() {
     });
     return () => subscription.remove();
   }, [tab, sessionActive, exitPromptVisible, requestSessionExit]);
+
+  useEffect(() => {
+    let active = true;
+    if (!cfg.scrollTrackingEnabled || (tab !== "Home" && tab !== "Insights")) return undefined;
+    Blocker.getScrollStats()
+      .then((stats) => {
+        if (active) setScrollStats(stats);
+      })
+      .catch((error) => {
+        console.error("Could not load scroll statistics.", error);
+      });
+    if (tab === "Insights" && insightsDataVisible) {
+      Blocker.getScrollHistory(insightStartMs, insightDayCount)
+        .then((history) => {
+          if (active) setScrollHistory(history);
+        })
+        .catch((error) => {
+          console.error("Could not load scroll history.", error);
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [
+    cfg.scrollTrackingEnabled,
+    tab,
+    statsRevision,
+    insightStartMs,
+    insightDayCount,
+    insightsDataVisible,
+  ]);
 
   useEffect(() => {
     let active = true;
@@ -1107,6 +1132,57 @@ function App() {
           { text: "Open settings", onPress: () => Blocker.openOverlay() },
         ],
       );
+    }
+  };
+
+  const setScrollTracking = (enabled) => {
+    if (enabled && !cfg.on) {
+      showDialog(
+        "Accessibility required",
+        "Enable Focus Accessibility to count Shorts, YouTube scrolls, and Instagram Reels.",
+        [
+          { text: "Cancel", style: "cancel" },
+          { text: "Open settings", onPress: () => Blocker.openSettings() },
+        ],
+      );
+      return;
+    }
+    Blocker.setScrollTrackingEnabled(enabled);
+    refresh();
+  };
+
+  const setScrollOverlay = (enabled) => {
+    Blocker.setScrollOverlayEnabled(enabled);
+    refresh();
+    if (enabled && !cfg.overlay) {
+      showDialog(
+        "Display permission required",
+        "Allow Focus to show the floating scroll count over supported apps.",
+        [
+          { text: "Not now", style: "cancel" },
+          { text: "Allow", onPress: () => Blocker.openOverlay() },
+        ],
+      );
+    }
+  };
+
+  const saveScrollLimits = () => {
+    const values = [
+      braveShortsLimitInput,
+      youtubeScrollLimitInput,
+      instagramReelsLimitInput,
+      combinedScrollLimitInput,
+    ].map((value) => value.trim() === "" ? 0 : Number(value));
+    if (values.some((value) => !Number.isInteger(value) || value < 0 || value > 10000)) {
+      showDialog("Invalid scroll limit", "Enter whole numbers from 0 to 10000. Use 0 for no limit.");
+      return;
+    }
+    try {
+      Blocker.setScrollLimits(...values);
+      refresh();
+      showDialog("Scroll limits saved", "Daily limits apply separately and together.");
+    } catch (error) {
+      showDialog("Couldn't save limits", String(error?.message || error));
     }
   };
 
@@ -1594,9 +1670,6 @@ function App() {
 
             <View style={s.sectionHeadingRow}>
               <Text style={s.sectionTitle}>App usage today</Text>
-              <TouchableOpacity onPress={() => setTab("Insights")}>
-                <Text style={s.linkText}>See all ›</Text>
-              </TouchableOpacity>
             </View>
             <View style={s.card}>
               <UsageList list={visibleTodayUsage.slice(0, 4)} styles={s} muted={colors.primary} />
@@ -1615,6 +1688,35 @@ function App() {
             contentContainerStyle={s.scrollContent}
             showsVerticalScrollIndicator={false}
           >
+            {cfg.scrollTrackingEnabled && (
+              <View style={s.card}>
+                <Text style={s.cardTitle}>Shorts & Reels</Text>
+                <Text style={s.mutedSmall}>Today</Text>
+                <View style={s.compareColumns}>
+                  {[
+                    ["Brave Shorts", scrollStats.braveShorts],
+                    ["YouTube scrolls", scrollStats.youtube],
+                    ["Instagram Reels", scrollStats.instagramReels],
+                  ].map(([label, count]) => (
+                    <View key={label} style={s.compareColumn}>
+                      <Text style={s.compareDayTitle}>{label}</Text>
+                      <Text style={s.compareTotal}>{count}</Text>
+                    </View>
+                  ))}
+                </View>
+                <Text style={[s.mutedSmall, { marginTop: 10 }]}>
+                  Combined today: {scrollStats.combined}
+                </Text>
+                {scrollHistory.length > 0 && (
+                  <Text style={[s.bodyBold, { marginTop: 12 }]}>
+                    {formatLongDate(selectedInsightDate)}:{" "}
+                    {(scrollHistory[selectedDayIndex]?.braveShorts || 0)} Brave Shorts ·{" "}
+                    {(scrollHistory[selectedDayIndex]?.youtube || 0)} YouTube ·{" "}
+                    {(scrollHistory[selectedDayIndex]?.instagramReels || 0)} Reels
+                  </Text>
+                )}
+              </View>
+            )}
             <View style={s.card}>
               <Text style={s.cardTitle}>Screen time</Text>
               <View style={s.rangeChoices}>
@@ -2204,7 +2306,7 @@ function App() {
                 <View style={s.card}>
                   {settingRow(
                     "Remaining-time overlay",
-                    "Show a tiny floating timer in apps with a saved limit.",
+                    "Show a tiny floating timer in apps with a saved limit. Drag it anywhere on screen.",
                     "◷",
                     <Switch
                       value={cfg.remainingOverlayEnabled}
@@ -2248,6 +2350,62 @@ function App() {
                     accessibilityLabel="Daily YouTube Shorts limit in minutes"
                   />
                   {saveButton("Save Shorts limit", saveShortsLimit)}
+                </View>
+
+                <View style={s.card}>
+                  {settingRow(
+                    "Scroll & reel counter",
+                    "Count Brave YouTube Shorts, YouTube app scrolls, and Instagram Reels.",
+                    "↕",
+                    <Switch
+                      value={cfg.scrollTrackingEnabled}
+                      onValueChange={setScrollTracking}
+                      trackColor={{ false: colors.track, true: colors.primary }}
+                      accessibilityLabel="Enable scroll and reel tracking"
+                    />,
+                  )}
+                  {settingRow(
+                    "Floating scroll count",
+                    "Show today's count and limit like a compact pill on supported apps.",
+                    "◉",
+                    <Switch
+                      value={cfg.scrollOverlayEnabled}
+                      onValueChange={setScrollOverlay}
+                      trackColor={{ false: colors.track, true: colors.primary }}
+                      accessibilityLabel="Show floating scroll count"
+                    />,
+                  )}
+                  {!cfg.overlay && cfg.scrollOverlayEnabled && (
+                    <TouchableOpacity
+                      style={s.inlineAction}
+                      onPress={() => Blocker.openOverlay()}
+                    >
+                      <Text style={s.inlineActionText}>Allow display over apps</Text>
+                    </TouchableOpacity>
+                  )}
+                  <View style={s.divider} />
+                  {[
+                    ["Brave YouTube Shorts", braveShortsLimitInput, setBraveShortsLimitInput, "0"],
+                    ["YouTube app scrolls", youtubeScrollLimitInput, setYoutubeScrollLimitInput, "0"],
+                    ["Instagram Reels", instagramReelsLimitInput, setInstagramReelsLimitInput, "0"],
+                    ["Combined daily limit", combinedScrollLimitInput, setCombinedScrollLimitInput, "0"],
+                  ].map(([label, value, setter, placeholder]) => (
+                    <View key={label}>
+                      <Text style={[s.bodyBold, { marginTop: 12 }]}>{label}</Text>
+                      <TextInput
+                        style={s.input}
+                        value={value}
+                        onChangeText={setter}
+                        keyboardType="number-pad"
+                        maxLength={5}
+                        placeholder={placeholder}
+                        placeholderTextColor={colors.muted}
+                        accessibilityLabel={`${label} daily scroll limit`}
+                      />
+                    </View>
+                  ))}
+                  <Text style={s.mutedSmall}>0 means no limit. Limit blocking uses Accessibility.</Text>
+                  {saveButton("Save scroll limits", saveScrollLimits)}
                 </View>
               </>
             )}

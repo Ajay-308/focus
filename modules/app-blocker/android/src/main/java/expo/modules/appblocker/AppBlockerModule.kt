@@ -20,6 +20,8 @@ import java.io.File
 import java.io.ByteArrayOutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.text.SimpleDateFormat
+import java.util.Locale
 import java.util.Calendar
 import org.json.JSONObject
 
@@ -67,11 +69,10 @@ class AppBlockerModule : Module() {
     require(back in 0..365) { "Usage history offset must be between 0 and 365 days." }
     val now = System.currentTimeMillis()
     val start = Calendar.getInstance().apply {
-      set(Calendar.HOUR_OF_DAY, prefs.getInt("resetHour", 6))
-      set(Calendar.MINUTE, prefs.getInt("resetMinute", 0))
+      set(Calendar.HOUR_OF_DAY, 0)
+      set(Calendar.MINUTE, 0)
       set(Calendar.SECOND, 0)
       set(Calendar.MILLISECOND, 0)
-      if (timeInMillis > now) add(Calendar.DATE, -1)
       add(Calendar.DATE, -back)
     }
     val end = (start.clone() as Calendar).apply { add(Calendar.DATE, 1) }
@@ -100,6 +101,28 @@ class AppBlockerModule : Module() {
       UsageRow(packageName, name, minutes)
     }.sortedByDescending { it.min }
   }
+
+  private fun resetDayStart(now: Long): Long =
+    Calendar.getInstance().apply {
+      timeInMillis = now
+      set(Calendar.HOUR_OF_DAY, prefs.getInt("resetHour", 6))
+      set(Calendar.MINUTE, prefs.getInt("resetMinute", 0))
+      set(Calendar.SECOND, 0)
+      set(Calendar.MILLISECOND, 0)
+      if (timeInMillis > now) add(Calendar.DATE, -1)
+    }.timeInMillis
+
+  private fun scrollUsageKey(platform: String, now: Long): String =
+    "scroll_${platform}_" + SimpleDateFormat("yyyyMMdd", Locale.US)
+      .format(java.util.Date(resetDayStart(now)))
+
+  private fun scrollStats(now: Long = System.currentTimeMillis()) =
+    mapOf(
+      "braveShorts" to prefs.getInt(scrollUsageKey("brave_shorts", now), 0),
+      "youtube" to prefs.getInt(scrollUsageKey("youtube", now), 0),
+      "instagramReels" to prefs.getInt(scrollUsageKey("instagram_reels", now), 0),
+      "combined" to prefs.getInt(scrollUsageKey("combined", now), 0),
+    )
 
   private fun migrateLegacyLock() {
     val legacyUntil = prefs.getLong("lockedUntil", 0L)
@@ -215,7 +238,14 @@ class AppBlockerModule : Module() {
         },
         "remainingOverlayEnabled" to prefs.getBoolean("remainingOverlayEnabled", false),
         "shortsControlEnabled" to prefs.getBoolean("shortsControlEnabled", false),
-        "shortsLimitMinutes" to prefs.getInt("shortsLimitMinutes", 10)
+        "shortsLimitMinutes" to prefs.getInt("shortsLimitMinutes", 10),
+        "scrollTrackingEnabled" to prefs.getBoolean("scrollTrackingEnabled", false),
+        "scrollOverlayEnabled" to prefs.getBoolean("scrollOverlayEnabled", false),
+        "braveShortsLimit" to prefs.getInt("braveShortsLimit", 0),
+        "youtubeScrollLimit" to prefs.getInt("youtubeScrollLimit", 0),
+        "instagramReelsLimit" to prefs.getInt("instagramReelsLimit", 0),
+        "combinedScrollLimit" to prefs.getInt("combinedScrollLimit", 0),
+        "scrollStats" to scrollStats()
       )
     }
     AsyncFunction("getUsage") { back: Int ->
@@ -243,6 +273,21 @@ class AppBlockerModule : Module() {
       require(start < end) { "Usage range must have a start before its end." }
       usageRowsInRange(start, end).map {
         mapOf("id" to it.id, "name" to it.name, "min" to it.min)
+      }
+    }
+    Function("getScrollStats") {
+      scrollStats()
+    }
+    AsyncFunction("getScrollHistory") { startMillis: Double, days: Int ->
+      require(days in 1..366) { "Scroll history range must be between 1 and 366 days." }
+      val day = Calendar.getInstance().apply { timeInMillis = startMillis.toLong() }
+      (0 until days).map {
+        val now = day.timeInMillis
+        val end = (day.clone() as Calendar).apply { add(Calendar.DATE, 1) }
+        val statsNow = if (end.timeInMillis <= System.currentTimeMillis()) end.timeInMillis - 1 else System.currentTimeMillis()
+        val stats = scrollStats(statsNow)
+        day.timeInMillis = end.timeInMillis
+        stats
       }
     }
     AsyncFunction("getAppIcon") { packageName: String ->
@@ -359,6 +404,30 @@ class AppBlockerModule : Module() {
     }
     Function("setRemainingOverlayEnabled") { enabled: Boolean ->
       prefs.edit().putBoolean("remainingOverlayEnabled", enabled).apply()
+      true
+    }
+    Function("setScrollTrackingEnabled") { enabled: Boolean ->
+      require(!enabled || accessibilityEnabled()) {
+        "Enable Focus Accessibility before tracking Shorts and Reels."
+      }
+      prefs.edit().putBoolean("scrollTrackingEnabled", enabled).apply()
+      true
+    }
+    Function("setScrollOverlayEnabled") { enabled: Boolean ->
+      prefs.edit().putBoolean("scrollOverlayEnabled", enabled).apply()
+      true
+    }
+    Function("setScrollLimits") { brave: Int, youtube: Int, instagram: Int, combined: Int ->
+      require(brave in 0..10000 && youtube in 0..10000 &&
+        instagram in 0..10000 && combined in 0..10000) {
+        "Scroll limits must be between 0 and 10000."
+      }
+      prefs.edit()
+        .putInt("braveShortsLimit", brave)
+        .putInt("youtubeScrollLimit", youtube)
+        .putInt("instagramReelsLimit", instagram)
+        .putInt("combinedScrollLimit", combined)
+        .apply()
       true
     }
     Function("setShortsControlEnabled") { enabled: Boolean ->
